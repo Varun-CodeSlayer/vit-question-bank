@@ -97,6 +97,7 @@ export default function Navbar({
   const isPractice = pathname === "/practice" || pathname.startsWith("/practice/");
   const isPapers = pathname === "/papers" || pathname.startsWith("/papers/");
   const isSyllabus = pathname === "/syllabus" || pathname.startsWith("/syllabus/");
+  const isVideos = pathname === "/videos" || pathname.startsWith("/videos/");
 
   return (
     <header className="nav" ref={navRef}>
@@ -123,6 +124,32 @@ export default function Navbar({
             <use href="#book" />
           </svg>
           Practice Questions
+        </Link>
+        <Link
+          className={isVideos ? "on" : ""}
+          href="/videos"
+          aria-current={isVideos ? "page" : undefined}
+        >
+          <svg
+            className="i"
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            style={{ strokeWidth: 1.75 }}
+            aria-hidden="true"
+          >
+            <path d="M12 2 17.5 4.25 12 6.5 6.5 4.25z" />
+            <path d="M17.5 4.25v2.5" />
+            <rect x="3" y="9.5" width="18" height="9.5" rx="2" />
+            <path d="M10.5 11.9 14.5 14.25 10.5 16.6z" />
+            <path d="M12 19v2.5M8.5 21.5h7" />
+          </svg>
+          Videos
         </Link>
         <Link
           className={isPapers ? "on" : ""}
@@ -273,6 +300,33 @@ export default function Navbar({
               <use href="#book" />
             </svg>
             Practice Questions
+          </Link>
+          <Link
+            className={isVideos ? "on" : ""}
+            href="/videos"
+            aria-current={isVideos ? "page" : undefined}
+            onClick={() => setIsMenuOpen(false)}
+          >
+            <svg
+              className="i"
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              style={{ strokeWidth: 1.75 }}
+              aria-hidden="true"
+            >
+              <path d="M12 2 17.5 4.25 12 6.5 6.5 4.25z" />
+              <path d="M17.5 4.25v2.5" />
+              <rect x="3" y="9.5" width="18" height="9.5" rx="2" />
+              <path d="M10.5 11.9 14.5 14.25 10.5 16.6z" />
+              <path d="M12 19v2.5M8.5 21.5h7" />
+            </svg>
+            Videos
           </Link>
           <Link
             className={isPapers ? "on" : ""}

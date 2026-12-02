@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Module, Question } from "@/lib/question-data";
+import { TopicVideo } from "@/lib/video-service";
 import TopicRow from "./TopicRow";
 
 export interface ModuleExplorerProps {
@@ -13,6 +14,10 @@ export interface ModuleExplorerProps {
   onSelectModule?: (moduleId: string) => void;
   topicIndexMap?: Record<string, string>;
   isLive?: boolean;
+  videosByTopic?: Record<string, TopicVideo[]>;
+  selectedVideoByTopic?: Record<string, string>;
+  onLoadModuleVideos?: (topicIds: string[]) => void;
+  onSelectVideo?: (topicId: string, videoId: string) => void;
 }
 
 export default function ModuleExplorer({
@@ -24,10 +29,46 @@ export default function ModuleExplorer({
   onSelectModule,
   topicIndexMap,
   isLive = false,
+  videosByTopic = {},
+  selectedVideoByTopic = {},
+  onLoadModuleVideos,
+  onSelectVideo,
 }: ModuleExplorerProps) {
   const [openModules, setOpenModules] = useState<Set<string>>(new Set());
+  const [expandedVideoTopics, setExpandedVideoTopics] = useState<Set<string>>(
+    new Set()
+  );
+
+  const toggleTopicVideos = (topicId: string) => {
+    setExpandedVideoTopics((prev) => {
+      const next = new Set(prev);
+      if (next.has(topicId)) {
+        next.delete(topicId);
+      } else {
+        next.add(topicId);
+      }
+      return next;
+    });
+  };
 
   const toggleModule = (moduleNum: string) => {
+    const isCurrentlyOpen = openModules.has(moduleNum);
+    const targetModule = modules.find((m) => m.n === moduleNum);
+
+    if (!isCurrentlyOpen && targetModule && onLoadModuleVideos) {
+      const topicIds = targetModule.topics.map((t) => t[0]);
+      onLoadModuleVideos(topicIds);
+    }
+
+    if (isCurrentlyOpen && targetModule) {
+      const moduleTopicIds = new Set(targetModule.topics.map((t) => t[0]));
+      setExpandedVideoTopics((prev) => {
+        const next = new Set(prev);
+        moduleTopicIds.forEach((tid) => next.delete(tid));
+        return next;
+      });
+    }
+
     setOpenModules((prev) => {
       const next = new Set(prev);
       if (next.has(moduleNum)) {
@@ -43,7 +84,12 @@ export default function ModuleExplorer({
   const toggleAll = () => {
     if (allOpen) {
       setOpenModules(new Set());
+      setExpandedVideoTopics(new Set());
     } else {
+      if (onLoadModuleVideos) {
+        const allTopicIds = modules.flatMap((m) => m.topics.map((t) => t[0]));
+        onLoadModuleVideos(allTopicIds);
+      }
       setOpenModules(new Set(modules.map((m) => m.n)));
     }
   };
@@ -231,6 +277,12 @@ export default function ModuleExplorer({
                           hasActiveFilters={hasActiveFilters}
                           onSelectTopic={onSelectTopic}
                           displayIndex={displayIndex}
+                          videos={videosByTopic[topicId] || []}
+                          isVideosOpen={expandedVideoTopics.has(topicId)}
+                          isModuleOpen={isOpen}
+                          onToggleVideos={toggleTopicVideos}
+                          selectedVideoId={selectedVideoByTopic[topicId] || null}
+                          onSelectVideo={onSelectVideo}
                         />
                       );
                     })}

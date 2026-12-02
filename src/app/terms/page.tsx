@@ -35,7 +35,7 @@ export default function TermsPage() {
           <article className="legal-card">
             <div className="legal-intro">
               <p>
-                Welcome to [SITE NAME]. By accessing or using this website, you
+                Welcome to PrepNinja. By accessing or using this website, you
                 agree to comply with the following Terms and Conditions.
               </p>
               <p>
@@ -50,7 +50,7 @@ export default function TermsPage() {
                   <span className="legal-section-num">1.</span> About the Website
                 </h2>
                 <p>
-                  [SITE NAME] is an independent educational platform intended to
+                  PrepNinja is an independent educational platform intended to
                   help students access and practise previous examination questions
                   and academic resources.
                 </p>
@@ -72,7 +72,7 @@ export default function TermsPage() {
                 <h2 className="legal-section-title">
                   <span className="legal-section-num">2.</span> Independent Platform Disclaimer
                 </h2>
-                <p>[SITE NAME] is an independently operated student initiative.</p>
+                <p>PrepNinja is an independently operated student initiative.</p>
                 <p>
                   It is not affiliated with, endorsed by, sponsored by, or
                   officially associated with Vellore Institute of Technology
@@ -174,7 +174,7 @@ export default function TermsPage() {
                   </li>
                 </ul>
                 <p>
-                  By submitting a contribution, you grant [SITE NAME] permission
+                  By submitting a contribution, you grant PrepNinja permission
                   to review, store, organise, display and distribute the
                   submitted material through the website for its educational
                   purpose, subject to applicable rights and permissions.
@@ -202,7 +202,7 @@ export default function TermsPage() {
                 </p>
                 <p>
                   The availability of a document on this website does not imply
-                  that [SITE NAME] owns the document or claims copyright over
+                  that PrepNinja owns the document or claims copyright over
                   it.
                 </p>
                 <p>
@@ -265,7 +265,7 @@ export default function TermsPage() {
                   <span className="legal-section-num">9.</span> Limitation of Liability
                 </h2>
                 <p>
-                  To the extent permitted by applicable law, [SITE NAME] and its
+                  To the extent permitted by applicable law, PrepNinja and its
                   operators shall not be liable for losses or damages arising
                   from the use of the website, reliance on its materials,
                   temporary service interruptions or the unavailability of
@@ -348,7 +348,7 @@ export default function TermsPage() {
             </div>
 
             <div className="legal-disclaimer-box">
-              [ SITE NAME ] is an independent educational resource and is not
+              PrepNinja is an independent educational resource and is not
               officially affiliated with Vellore Institute of Technology (VIT).
             </div>
           </article>

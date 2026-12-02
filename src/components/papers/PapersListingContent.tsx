@@ -259,15 +259,6 @@ export default function PapersListingContent() {
                 <span className="stat__value grad">{loading ? "..." : filterOptions.courses.length}</span>
                 <span className="stat__label">{filterOptions.courses.length === 1 ? "COURSE" : "COURSES"}</span>
               </div>
-              <span className="dot" aria-hidden="true"></span>
-              <div className="stat">
-                <span className="stat__value grad">
-                  {loading
-                    ? "..."
-                    : papers.filter((p) => Boolean(p.effectiveDriveId || p.downloadUrl)).length}
-                </span>
-                <span className="stat__label">AVAILABLE PDFS</span>
-              </div>
             </div>
           </section>
 

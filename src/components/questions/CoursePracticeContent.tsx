@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useEffect, useCallback } from "react";
+import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
@@ -8,6 +8,7 @@ import CourseOverview from "@/components/questions/CourseOverview";
 import QuestionFilters from "@/components/questions/QuestionFilters";
 import ModuleExplorer from "@/components/questions/ModuleExplorer";
 import QuestionList from "@/components/questions/QuestionList";
+import TopicVideoSection from "@/components/questions/videos/TopicVideoSection";
 import {
   COURSE,
   MODULES,
@@ -24,6 +25,12 @@ import {
   fetchCoursePracticeData,
   CoursePracticeData,
 } from "@/lib/course-service";
+import {
+  TopicVideo,
+  getPublishedVideosByTopic,
+  getVideosByTopics,
+  clearTopicVideosCache,
+} from "@/lib/video-service";
 
 export interface CoursePracticeContentProps {
   initialCourseCode?: string;
@@ -195,6 +202,85 @@ export default function CoursePracticeContent({
     setSearchQuery("");
   }, []);
 
+  // Topic video resources state (keyed strictly by topic_id)
+  const [videosByTopic, setVideosByTopic] = useState<Record<string, TopicVideo[]>>({});
+  const [videoErrorsByTopic, setVideoErrorsByTopic] = useState<Record<string, string | null>>({});
+  const [selectedVideoByTopic, setSelectedVideoByTopic] = useState<Record<string, string>>({});
+  const fetchedOrLoadingVideoTopicsRef = useRef<Set<string>>(new Set());
+
+  const handleLoadModuleVideos = useCallback(
+    async (topicIds: string[]) => {
+      if (!isLive || topicIds.length === 0) return;
+      const toFetch = Array.from(
+        new Set(topicIds.map((id) => id.trim()).filter(Boolean))
+      ).filter((id) => !fetchedOrLoadingVideoTopicsRef.current.has(id));
+
+      if (toFetch.length === 0) return;
+      toFetch.forEach((id) => fetchedOrLoadingVideoTopicsRef.current.add(id));
+
+      try {
+        const grouped = await getVideosByTopics(toFetch);
+        setVideosByTopic((prev) => ({ ...prev, ...grouped }));
+        setVideoErrorsByTopic((prev) => {
+          const next = { ...prev };
+          toFetch.forEach((id) => {
+            delete next[id];
+          });
+          return next;
+        });
+      } catch (err: unknown) {
+        toFetch.forEach((id) => fetchedOrLoadingVideoTopicsRef.current.delete(id));
+        const message =
+          err instanceof Error ? err.message : "Failed to load topic videos";
+        setVideoErrorsByTopic((prev) => {
+          const next = { ...prev };
+          toFetch.forEach((id) => {
+            next[id] = message;
+          });
+          return next;
+        });
+      }
+    },
+    [isLive]
+  );
+
+  const handleSelectVideoForTopic = useCallback(
+    (topicId: string, videoId: string) => {
+      setSelectedVideoByTopic((prev) => ({
+        ...prev,
+        [topicId]: videoId,
+      }));
+    },
+    []
+  );
+
+  const handleRetryTopicVideos = useCallback(async (topicId: string) => {
+    clearTopicVideosCache(topicId);
+    fetchedOrLoadingVideoTopicsRef.current.add(topicId);
+    setVideoErrorsByTopic((prev) => {
+      const next = { ...prev };
+      delete next[topicId];
+      return next;
+    });
+
+    try {
+      const videos = await getPublishedVideosByTopic(topicId, {
+        forceRefresh: true,
+      });
+      setVideosByTopic((prev) => ({
+        ...prev,
+        [topicId]: videos,
+      }));
+    } catch (err: unknown) {
+      fetchedOrLoadingVideoTopicsRef.current.delete(topicId);
+      setVideoErrorsByTopic((prev) => ({
+        ...prev,
+        [topicId]:
+          err instanceof Error ? err.message : "Failed to load topic videos",
+      }));
+    }
+  }, []);
+
   // Filtered questions based on search & filters
   const allFilteredQuestions = useMemo(() => {
     return questions.filter((q) =>
@@ -204,6 +290,50 @@ export default function CoursePracticeContent({
 
   const activeTopic = activeTopicId ? topicsMap[activeTopicId] || null : null;
   const isTopicMode = !!activeTopic;
+
+  // Lazily fetch published videos for the active topic if not yet cached
+  useEffect(() => {
+    if (!activeTopicId || !isLive) return;
+    if (fetchedOrLoadingVideoTopicsRef.current.has(activeTopicId)) return;
+
+    let ignore = false;
+    const topicIdToLoad = activeTopicId;
+    fetchedOrLoadingVideoTopicsRef.current.add(topicIdToLoad);
+
+    async function loadTopicVideos() {
+      try {
+        const videos = await getPublishedVideosByTopic(topicIdToLoad);
+        if (ignore) {
+          fetchedOrLoadingVideoTopicsRef.current.delete(topicIdToLoad);
+          return;
+        }
+        setVideosByTopic((prev) => ({
+          ...prev,
+          [topicIdToLoad]: videos,
+        }));
+      } catch (err: unknown) {
+        fetchedOrLoadingVideoTopicsRef.current.delete(topicIdToLoad);
+        if (ignore) return;
+        setVideoErrorsByTopic((prev) => ({
+          ...prev,
+          [topicIdToLoad]:
+            err instanceof Error ? err.message : "Failed to load topic videos",
+        }));
+      }
+    }
+
+    loadTopicVideos();
+    return () => {
+      ignore = true;
+    };
+  }, [activeTopicId, isLive]);
+
+  const isActiveTopicVideosLoading = Boolean(
+    activeTopic &&
+      isLive &&
+      !(activeTopic.id in videosByTopic) &&
+      !(activeTopic.id in videoErrorsByTopic)
+  );
 
   const topicFilteredQuestions = useMemo(() => {
     if (!activeTopicId) return [];
@@ -371,13 +501,28 @@ export default function CoursePracticeContent({
 
         <div className="cols no-side">
           <div className="main-col" id="mainCol">
-            {isTopicMode ? (
-              <QuestionList
-                questions={topicFilteredQuestions}
-                onClearFilters={handleClearFilters}
-                onResetSearch={handleResetSearch}
-                isLive={isLive}
-              />
+            {isTopicMode && activeTopic ? (
+              <>
+                <TopicVideoSection
+                  key={activeTopic.id}
+                  topicId={activeTopic.id}
+                  videos={videosByTopic[activeTopic.id] || []}
+                  loading={isActiveTopicVideosLoading}
+                  error={videoErrorsByTopic[activeTopic.id] || null}
+                  onRetry={() => handleRetryTopicVideos(activeTopic.id)}
+                  selectedVideoId={selectedVideoByTopic[activeTopic.id] || null}
+                  onSelectVideo={handleSelectVideoForTopic}
+                  collapsible={true}
+                  defaultOpen={true}
+                  variant="panel"
+                />
+                <QuestionList
+                  questions={topicFilteredQuestions}
+                  onClearFilters={handleClearFilters}
+                  onResetSearch={handleResetSearch}
+                  isLive={isLive}
+                />
+              </>
             ) : hasActiveFilters && allFilteredQuestions.length === 0 ? (
               <div className="empty">
                 <div className="oc">
@@ -417,6 +562,10 @@ export default function CoursePracticeContent({
                 onSelectTopic={handleSelectTopic}
                 topicIndexMap={topicIndexMap}
                 isLive={isLive}
+                videosByTopic={videosByTopic}
+                selectedVideoByTopic={selectedVideoByTopic}
+                onLoadModuleVideos={handleLoadModuleVideos}
+                onSelectVideo={handleSelectVideoForTopic}
               />
             )}
           </div>
