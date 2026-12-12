@@ -80,9 +80,9 @@ export default function RootLayout({
         {children}
         <Analytics />
         <Script
-          id="monetag-ipp"
-          src="https://al5sm.com/tag.min.js"
-          data-zone="12479757"
+          id="monetag-vignette"
+          src="https://n6wxm.com/vignette.min.js"
+          data-zone="12480374"
           strategy="beforeInteractive"
         />
       </body>
