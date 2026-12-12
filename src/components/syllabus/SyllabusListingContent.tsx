@@ -1,62 +1,173 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 import SyllabusCard from "@/components/syllabus/SyllabusCard";
-import { fetchAllSyllabi, SyllabusItem } from "@/lib/syllabus-service";
+import {
+  fetchSyllabiPaginated,
+  fetchSyllabusStats,
+  SyllabusItem,
+  SyllabusStats,
+} from "@/lib/syllabus-service";
+
+const PAGE_SIZE = 10;
 
 export default function SyllabusListingContent() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const requestSeqRef = useRef<number>(0);
+  const loadingMoreRef = useRef<boolean>(false);
 
   const [syllabi, setSyllabi] = useState<SyllabusItem[]>([]);
+  const [totalCount, setTotalCount] = useState<number>(0);
+  const [page, setPage] = useState<number>(0);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const [unavailableModalItem, setUnavailableModalItem] = useState<SyllabusItem | null>(null);
+
+  const [stats, setStats] = useState<SyllabusStats>({
+    totalCourses: 0,
+    availableCount: 0,
+    pendingCount: 0,
+  });
+  const [statsLoading, setStatsLoading] = useState<boolean>(true);
 
   // Derive search from URL
   const urlSearch = searchParams.get("q") || searchParams.get("course") || "";
   const [searchQuery, setSearchQuery] = useState(urlSearch);
+  const [debouncedSearch, setDebouncedSearch] = useState(urlSearch);
   const [prevUrlSearch, setPrevUrlSearch] = useState(urlSearch);
 
   // Sync state with URL when searchParams change externally (e.g. browser back/forward)
   if (prevUrlSearch !== urlSearch) {
     setPrevUrlSearch(urlSearch);
     setSearchQuery(urlSearch);
+    setDebouncedSearch(urlSearch);
   }
 
-  // Fetch all course syllabi from Supabase
+  // Debounce search query before querying Supabase
+  useEffect(() => {
+    const delay = searchQuery.trim() ? 250 : 0;
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  // Fetch lightweight syllabus stats once on mount
   useEffect(() => {
     let ignore = false;
-    async function loadData() {
-      setLoading(true);
+    async function loadStats() {
+      setStatsLoading(true);
       try {
-        const data = await fetchAllSyllabi();
-        if (ignore) return;
-        setSyllabi(data);
-        setError(null);
+        const s = await fetchSyllabusStats();
+        if (!ignore) {
+          setStats(s);
+        }
+      } catch (err) {
+        console.error("Failed to load syllabus stats:", err);
+      } finally {
+        if (!ignore) {
+          setStatsLoading(false);
+        }
+      }
+    }
+    loadStats();
+    return () => {
+      ignore = true;
+    };
+  }, [retryCount]);
+
+  // Fetch initial 10 course syllabi from Supabase whenever search changes
+  useEffect(() => {
+    let ignore = false;
+    const seq = ++requestSeqRef.current;
+    loadingMoreRef.current = false;
+
+    async function loadInitialPage() {
+      setLoading(true);
+      setLoadingMore(false);
+      setError(null);
+      setLoadMoreError(null);
+      setPage(0);
+
+      try {
+        const result = await fetchSyllabiPaginated({
+          page: 0,
+          pageSize: PAGE_SIZE,
+          search: debouncedSearch,
+        });
+        if (ignore || seq !== requestSeqRef.current) return;
+        setSyllabi(result.items);
+        setTotalCount(result.totalCount);
+        setPage(0);
       } catch (err: unknown) {
-        if (ignore) return;
+        if (ignore || seq !== requestSeqRef.current) return;
         console.error("Failed to load syllabi:", err);
         setError(
           err instanceof Error ? err.message : "Failed to load syllabi from database."
         );
       } finally {
-        if (!ignore) setLoading(false);
+        if (!ignore && seq === requestSeqRef.current) {
+          setLoading(false);
+        }
       }
     }
 
-    loadData();
+    loadInitialPage();
 
     return () => {
       ignore = true;
     };
-  }, [retryCount]);
+  }, [debouncedSearch, retryCount]);
+
+  // Load next 10 syllabus records and append
+  const handleLoadMore = useCallback(async () => {
+    if (loadingMoreRef.current || loading || syllabi.length >= totalCount) return;
+
+    loadingMoreRef.current = true;
+    const activeSeq = requestSeqRef.current;
+    const nextPage = page + 1;
+
+    setLoadingMore(true);
+    setLoadMoreError(null);
+
+    try {
+      const result = await fetchSyllabiPaginated({
+        page: nextPage,
+        pageSize: PAGE_SIZE,
+        search: debouncedSearch,
+      });
+
+      if (activeSeq !== requestSeqRef.current) return;
+
+      setSyllabi((prev) => {
+        const existingIds = new Set(prev.map((item) => item.courseId));
+        const uniqueNew = result.items.filter((item) => !existingIds.has(item.courseId));
+        return [...prev, ...uniqueNew];
+      });
+      setTotalCount(result.totalCount);
+      setPage(nextPage);
+    } catch (err: unknown) {
+      if (activeSeq !== requestSeqRef.current) return;
+      console.error("Failed to load more syllabi:", err);
+      setLoadMoreError(
+        err instanceof Error ? err.message : "Failed to load more syllabi. Please try again."
+      );
+    } finally {
+      if (activeSeq === requestSeqRef.current) {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      }
+    }
+  }, [loading, syllabi.length, totalCount, page, debouncedSearch]);
 
   // URL search parameter updater
   const updateSearchParam = useCallback(
@@ -77,33 +188,22 @@ export default function SyllabusListingContent() {
 
   const handleSearchChange = (val: string) => {
     setSearchQuery(val);
+    if (!val.trim()) {
+      setDebouncedSearch("");
+    }
     updateSearchParam(val);
   };
 
   const handleClearSearch = () => {
     setSearchQuery("");
+    setDebouncedSearch("");
     updateSearchParam("");
     if (searchInputRef.current) {
       searchInputRef.current.focus();
     }
   };
 
-  // Case-insensitive search filtering across courseCode and courseName
-  const filteredSyllabi = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return syllabi;
-
-    return syllabi.filter((item) => {
-      const codeMatch = item.courseCode.toLowerCase().includes(q);
-      const nameMatch = item.courseName.toLowerCase().includes(q);
-      return codeMatch || nameMatch;
-    });
-  }, [syllabi, searchQuery]);
-
-  // Stats calculation
-  const totalCourses = syllabi.length;
-  const availableCount = syllabi.filter((s) => s.hasSyllabus).length;
-  const pendingCount = totalCourses - availableCount;
+  const remainingCount = Math.max(0, totalCount - syllabi.length);
 
   // Preserve query string for "Back to Syllabus" navigation
   const currentQueryString = searchParams.toString() ? `?${searchParams.toString()}` : "";
@@ -134,18 +234,18 @@ export default function SyllabusListingContent() {
             {/* Quick Summary Stats */}
             <div className="stats">
               <div className="stat">
-                <span className="stat__value grad">{loading ? "..." : totalCourses}</span>
-                <span className="stat__label">{totalCourses === 1 ? "COURSE" : "COURSES"}</span>
+                <span className="stat__value grad">{statsLoading ? "..." : stats.totalCourses}</span>
+                <span className="stat__label">{stats.totalCourses === 1 ? "COURSE" : "COURSES"}</span>
               </div>
               <span className="dot" aria-hidden="true"></span>
               <div className="stat">
-                <span className="stat__value grad">{loading ? "..." : availableCount}</span>
+                <span className="stat__value grad">{statsLoading ? "..." : stats.availableCount}</span>
                 <span className="stat__label">AVAILABLE PDFS</span>
               </div>
               <span className="dot" aria-hidden="true"></span>
               <div className="stat">
                 <span className="stat__value grad" style={{ filter: "hue-rotate(45deg)" }}>
-                  {loading ? "..." : pendingCount}
+                  {statsLoading ? "..." : stats.pendingCount}
                 </span>
                 <span className="stat__label">PENDING</span>
               </div>
@@ -230,8 +330,8 @@ export default function SyllabusListingContent() {
                 "Loading course syllabi..."
               ) : (
                 <>
-                  Showing <strong>{filteredSyllabi.length}</strong>{" "}
-                  {filteredSyllabi.length === 1 ? "course" : "courses"}
+                  Showing <strong>{syllabi.length}</strong> of <strong>{totalCount}</strong>{" "}
+                  {totalCount === 1 ? "course" : "courses"}
                   {searchQuery.trim() && ` (matching "${searchQuery}")`}
                 </>
               )}
@@ -281,7 +381,7 @@ export default function SyllabusListingContent() {
                   Retry loading
                 </button>
               </div>
-            ) : filteredSyllabi.length === 0 ? (
+            ) : syllabi.length === 0 ? (
               <div className="papers-empty-state">
                 <div className="empty-icon">
                   <svg className="i" viewBox="0 0 24 24">
@@ -300,16 +400,45 @@ export default function SyllabusListingContent() {
                 )}
               </div>
             ) : (
-              <div className="papers-grid">
-                {filteredSyllabi.map((syllabus) => (
-                  <SyllabusCard
-                    key={syllabus.courseId}
-                    syllabus={syllabus}
-                    returnQueryString={currentQueryString}
-                    onUnavailableClick={(item) => setUnavailableModalItem(item)}
-                  />
-                ))}
-              </div>
+              <>
+                <div className="papers-grid">
+                  {syllabi.map((syllabus) => (
+                    <SyllabusCard
+                      key={syllabus.courseId}
+                      syllabus={syllabus}
+                      returnQueryString={currentQueryString}
+                      onUnavailableClick={(item) => setUnavailableModalItem(item)}
+                    />
+                  ))}
+                </div>
+
+                {remainingCount > 0 && (
+                  <div className="papers-load-more-wrap">
+                    {loadMoreError && (
+                      <p className="papers-load-more-error" role="alert">
+                        {loadMoreError}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      className="paper-btn paper-btn--primary papers-load-more-btn"
+                      onClick={handleLoadMore}
+                      disabled={loadingMore}
+                    >
+                      {loadingMore ? (
+                        "Loading more..."
+                      ) : (
+                        <>
+                          Show More ({remainingCount} Remaining)
+                          <svg className="i" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="m6 9 6 6 6-6" />
+                          </svg>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </section>
         </main>

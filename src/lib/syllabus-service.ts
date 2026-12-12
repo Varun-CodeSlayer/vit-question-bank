@@ -4,6 +4,7 @@ import {
   getGoogleDriveEmbedUrl,
   getGoogleDriveViewUrl,
   getGoogleDriveDownloadUrl,
+  sanitizePostgrestSearch,
 } from "@/lib/paper-service";
 
 export interface SyllabusItem {
@@ -49,6 +50,86 @@ export function mapDbCourseToSyllabus(row: DbCourseRow): SyllabusItem {
   };
 }
 
+export interface FetchSyllabiParams {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+}
+
+export interface PaginatedSyllabiResult {
+  items: SyllabusItem[];
+  totalCount: number;
+}
+
+export interface SyllabusStats {
+  totalCourses: number;
+  availableCount: number;
+  pendingCount: number;
+}
+
+/**
+ * Fetch lightweight syllabus stats for hero counters
+ */
+export async function fetchSyllabusStats(): Promise<SyllabusStats> {
+  const { data, error } = await supabase.from("courses").select("syllabus_url");
+
+  if (error) {
+    console.error("Error fetching syllabus stats:", error);
+    throw error;
+  }
+
+  const rows = data ?? [];
+  const totalCourses = rows.length;
+  const availableCount = rows.filter((row) => {
+    const rawUrl = row.syllabus_url?.trim() || null;
+    if (!rawUrl) return false;
+    return Boolean(extractGoogleDriveFileId(rawUrl) || rawUrl.startsWith("http"));
+  }).length;
+
+  return {
+    totalCourses,
+    availableCount,
+    pendingCount: totalCourses - availableCount,
+  };
+}
+
+/**
+ * Fetch paginated course syllabi from Supabase using .range() with server-side search
+ */
+export async function fetchSyllabiPaginated(
+  params: FetchSyllabiParams = {}
+): Promise<PaginatedSyllabiResult> {
+  const page = Math.max(0, params.page ?? 0);
+  const pageSize = Math.max(1, params.pageSize ?? 10);
+  const from = page * pageSize;
+  const to = from + pageSize - 1;
+
+  let query = supabase
+    .from("courses")
+    .select("course_id, course_name, course_code, syllabus_url", { count: "exact" });
+
+  const searchTerm = params.search ? sanitizePostgrestSearch(params.search) : "";
+  if (searchTerm) {
+    const pattern = `%${searchTerm}%`;
+    query = query.or(`course_code.ilike.${pattern},course_name.ilike.${pattern}`);
+  }
+
+  const { data, error, count } = await query
+    .order("course_code", { ascending: true })
+    .order("course_id", { ascending: true })
+    .range(from, to);
+
+  if (error) {
+    console.error("Error fetching paginated courses for syllabus:", error);
+    throw error;
+  }
+
+  return {
+    items: ((data as DbCourseRow[]) ?? []).map(mapDbCourseToSyllabus),
+    totalCount: count ?? 0,
+  };
+}
+
 /**
  * Fetch all courses with syllabus information from Supabase, ordered alphabetically by course code.
  */
@@ -56,7 +137,8 @@ export async function fetchAllSyllabi(): Promise<SyllabusItem[]> {
   const { data, error } = await supabase
     .from("courses")
     .select("course_id, course_name, course_code, syllabus_url")
-    .order("course_code", { ascending: true });
+    .order("course_code", { ascending: true })
+    .order("course_id", { ascending: true });
 
   if (error) {
     console.error("Error fetching courses for syllabus:", error);

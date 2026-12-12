@@ -71,6 +71,60 @@ export default function Footer({ showCreator = true }: FooterProps) {
           </div>
         </div>
         <div className="conn">
+          <div className="conn-socials">
+            <a
+              className="sb"
+              href="https://www.instagram.com/mostly_average_boi/"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-tip="Instagram"
+              aria-label="Instagram"
+            >
+              <span className="c"></span>
+              <svg className="i">
+                <use href="#ig" />
+              </svg>
+            </a>
+            <a
+              className="sb"
+              href="https://www.linkedin.com/in/varun-s-801a59301/"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-tip="LinkedIn"
+              aria-label="LinkedIn"
+            >
+              <span className="c"></span>
+              <svg className="i">
+                <use href="#in" />
+              </svg>
+            </a>
+            <a
+              className="sb"
+              href="https://github.com/Varun-CodeSlayer"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-tip="GitHub"
+              aria-label="GitHub"
+            >
+              <span className="c"></span>
+              <svg className="i">
+                <use href="#gh" />
+              </svg>
+            </a>
+            <a
+              className="sb"
+              href="https://student-portfolio-varun.vercel.app/#contact"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-tip="Portfolio"
+              aria-label="Portfolio"
+            >
+              <span className="c"></span>
+              <svg className="i">
+                <use href="#globe" />
+              </svg>
+            </a>
+          </div>
           <a
             className="sb s"
             href="#top"
@@ -114,61 +168,6 @@ export default function Footer({ showCreator = true }: FooterProps) {
             <p className="r">Student Developer</p>
             <p style={{ fontSize: "16px" }}>VIT Chennai</p>
             <p>Built by a student, for students.</p>
-            <div className="soc">
-              Find me on
-              <a
-                className="sb"
-                href="https://www.instagram.com/mostly_average_boi/"
-                target="_blank"
-                rel="noopener noreferrer"
-                data-tip="Instagram"
-                aria-label="Instagram"
-              >
-                <span className="c"></span>
-                <svg className="i">
-                  <use href="#ig" />
-                </svg>
-              </a>
-              <a
-                className="sb"
-                href="https://www.linkedin.com/in/varun-s-801a59301/"
-                target="_blank"
-                rel="noopener noreferrer"
-                data-tip="LinkedIn"
-                aria-label="LinkedIn"
-              >
-                <span className="c"></span>
-                <svg className="i">
-                  <use href="#in" />
-                </svg>
-              </a>
-              <a
-                className="sb"
-                href="https://github.com/Varun-CodeSlayer"
-                target="_blank"
-                rel="noopener noreferrer"
-                data-tip="GitHub"
-                aria-label="GitHub"
-              >
-                <span className="c"></span>
-                <svg className="i">
-                  <use href="#gh" />
-                </svg>
-              </a>
-              <a
-                className="sb"
-                href="https://student-portfolio-varun.vercel.app/#contact"
-                target="_blank"
-                rel="noopener noreferrer"
-                data-tip="Portfolio"
-                aria-label="Portfolio"
-              >
-                <span className="c"></span>
-                <svg className="i">
-                  <use href="#globe" />
-                </svg>
-              </a>
-            </div>
           </div>
         </div>
       </div>

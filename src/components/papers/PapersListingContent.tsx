@@ -1,22 +1,43 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 import PaperCard from "@/components/papers/PaperCard";
-import { fetchPapers, PaperItem } from "@/lib/paper-service";
+import {
+  fetchPapersPaginated,
+  fetchPaperFilterOptions,
+  PaperFilterOptions,
+  PaperItem,
+} from "@/lib/paper-service";
+
+const PAGE_SIZE = 10;
 
 export default function PapersListingContent() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  // Data fetching state
+  // Data fetching & pagination state
   const [papers, setPapers] = useState<PaperItem[]>([]);
+  const [totalCount, setTotalCount] = useState<number>(0);
+  const [page, setPage] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
+
+  // Filter dropdown options & hero stats
+  const [filterOptions, setFilterOptions] = useState<PaperFilterOptions>({
+    totalPapers: 0,
+    courses: [],
+    semesters: [],
+    examTypes: ["CAT-1", "CAT-2", "FAT"],
+    academicYears: [],
+  });
+  const [filterOptionsLoading, setFilterOptionsLoading] = useState<boolean>(true);
 
   // Unavailable download modal state
   const [unavailableModalPaper, setUnavailableModalPaper] = useState<PaperItem | null>(null);
@@ -30,39 +51,141 @@ export default function PapersListingContent() {
 
   // Local search query for responsive text input typing
   const [searchQuery, setSearchQuery] = useState(urlSearch);
+  const [debouncedSearch, setDebouncedSearch] = useState(urlSearch);
   const [prevUrlSearch, setPrevUrlSearch] = useState(urlSearch);
 
   // Sync state with URL if URL changes externally (e.g. back/forward button)
   if (prevUrlSearch !== urlSearch) {
     setPrevUrlSearch(urlSearch);
     setSearchQuery(urlSearch);
+    setDebouncedSearch(urlSearch);
   }
 
-  const searchInputRef = useRef<HTMLInputElement>(null);
+  // Debounce search query before querying Supabase
+  useEffect(() => {
+    const delay = searchQuery.trim() ? 250 : 0;
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
-  // Load real papers from database
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const requestSeqRef = useRef<number>(0);
+  const loadingMoreRef = useRef<boolean>(false);
+
+  // Load filter dropdown options & hero stats once on mount
   useEffect(() => {
     let ignore = false;
-    async function loadData() {
-      setLoading(true);
+    async function loadFilterOptions() {
+      setFilterOptionsLoading(true);
       try {
-        const data = await fetchPapers();
-        if (ignore) return;
-        setPapers(data);
-        setError(null);
-      } catch (err: unknown) {
-        if (ignore) return;
-        console.error("Failed to load papers:", err);
-        setError(err instanceof Error ? err.message : "Failed to load papers from database");
+        const opts = await fetchPaperFilterOptions();
+        if (!ignore) {
+          setFilterOptions(opts);
+        }
+      } catch (err) {
+        console.error("Failed to load paper filter options:", err);
       } finally {
-        if (!ignore) setLoading(false);
+        if (!ignore) {
+          setFilterOptionsLoading(false);
+        }
       }
     }
-    loadData();
+    loadFilterOptions();
     return () => {
       ignore = true;
     };
   }, [retryCount]);
+
+  // Load first page (10 records) whenever filters or search change
+  useEffect(() => {
+    let ignore = false;
+    const seq = ++requestSeqRef.current;
+    loadingMoreRef.current = false;
+
+    async function loadInitialPage() {
+      setLoading(true);
+      setLoadingMore(false);
+      setError(null);
+      setLoadMoreError(null);
+      setPage(0);
+
+      try {
+        const result = await fetchPapersPaginated({
+          page: 0,
+          pageSize: PAGE_SIZE,
+          search: debouncedSearch,
+          course: courseFilter,
+          exam: examFilter,
+          semester: semFilter,
+          academicYear: ayFilter,
+        });
+        if (ignore || seq !== requestSeqRef.current) return;
+        setPapers(result.items);
+        setTotalCount(result.totalCount);
+        setPage(0);
+      } catch (err: unknown) {
+        if (ignore || seq !== requestSeqRef.current) return;
+        console.error("Failed to load papers:", err);
+        setError(err instanceof Error ? err.message : "Failed to load papers from database");
+      } finally {
+        if (!ignore && seq === requestSeqRef.current) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadInitialPage();
+    return () => {
+      ignore = true;
+    };
+  }, [debouncedSearch, courseFilter, examFilter, semFilter, ayFilter, retryCount]);
+
+  // Load next 10 records and append
+  const handleLoadMore = useCallback(async () => {
+    if (loadingMoreRef.current || loading || papers.length >= totalCount) return;
+
+    loadingMoreRef.current = true;
+    const activeSeq = requestSeqRef.current;
+    const nextPage = page + 1;
+
+    setLoadingMore(true);
+    setLoadMoreError(null);
+
+    try {
+      const result = await fetchPapersPaginated({
+        page: nextPage,
+        pageSize: PAGE_SIZE,
+        search: debouncedSearch,
+        course: courseFilter,
+        exam: examFilter,
+        semester: semFilter,
+        academicYear: ayFilter,
+      });
+
+      if (activeSeq !== requestSeqRef.current) return;
+
+      setPapers((prev) => {
+        const existingIds = new Set(prev.map((p) => p.paperId));
+        const uniqueNew = result.items.filter((p) => !existingIds.has(p.paperId));
+        return [...prev, ...uniqueNew];
+      });
+      setTotalCount(result.totalCount);
+      setPage(nextPage);
+    } catch (err: unknown) {
+      if (activeSeq !== requestSeqRef.current) return;
+      console.error("Failed to load more papers:", err);
+      setLoadMoreError(
+        err instanceof Error ? err.message : "Failed to load more papers. Please try again."
+      );
+    } finally {
+      if (activeSeq === requestSeqRef.current) {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      }
+    }
+  }, [loading, papers.length, totalCount, page, debouncedSearch, courseFilter, examFilter, semFilter, ayFilter]);
 
   // Update URL search parameters when filters change
   const updateUrlParams = useCallback(
@@ -97,42 +220,6 @@ export default function PapersListingContent() {
     [pathname, router, searchParams]
   );
 
-  // Compute available filter dropdown options from real database records
-  const filterOptions = useMemo(() => {
-    const courseMap = new Map<string, string>();
-    const semesters = new Set<string>();
-    const examTypes = new Set<string>();
-    const academicYears = new Set<string>();
-
-    papers.forEach((p) => {
-      if (p.courseCode) {
-        courseMap.set(p.courseCode, p.courseName || p.courseCode);
-      }
-      if (p.semester && p.semester !== "Unknown") {
-        semesters.add(p.semester);
-      }
-      if (p.examType && p.examType !== "Unknown") {
-        examTypes.add(p.examType);
-      }
-      if (p.academicYear && p.academicYear !== "Unknown") {
-        academicYears.add(p.academicYear);
-      }
-    });
-
-    // Also include standard exam types: CAT-1, CAT-2, FAT
-    const standardExams = ["CAT-1", "CAT-2", "FAT"];
-    standardExams.forEach((e) => examTypes.add(e));
-
-    return {
-      courses: Array.from(courseMap.entries())
-        .map(([code, name]) => ({ code, name }))
-        .sort((a, b) => a.code.localeCompare(b.code)),
-      semesters: Array.from(semesters).sort(),
-      examTypes: Array.from(examTypes).sort(),
-      academicYears: Array.from(academicYears).sort().reverse(),
-    };
-  }, [papers]);
-
   // Handle filter changes
   const handleCourseChange = (val: string) => {
     updateUrlParams({ course: val });
@@ -152,70 +239,18 @@ export default function PapersListingContent() {
 
   const handleSearchChange = (val: string) => {
     setSearchQuery(val);
+    if (!val.trim()) {
+      setDebouncedSearch("");
+    }
     updateUrlParams({ q: val });
   };
 
   const handleClearAllFilters = () => {
     setSearchQuery("");
+    setDebouncedSearch("");
     router.replace(pathname, { scroll: false });
     searchInputRef.current?.focus();
   };
-
-  // Filtered papers
-  const filteredPapers = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-
-    return papers.filter((paper) => {
-      // Search query check
-      if (q) {
-        const matchCode = paper.courseCode.toLowerCase().includes(q);
-        const matchName = paper.courseName.toLowerCase().includes(q);
-        const matchPaperId = paper.paperId.toLowerCase().includes(q);
-        const matchSlot = (paper.slot || "").toLowerCase().includes(q);
-        const matchTerm = (paper.academicTerm || "").toLowerCase().includes(q);
-        const matchFilename = (paper.originalFilename || "").toLowerCase().includes(q);
-
-        if (!matchCode && !matchName && !matchPaperId && !matchSlot && !matchTerm && !matchFilename) {
-          return false;
-        }
-      }
-
-      // Course filter check
-      if (courseFilter !== "all" && paper.courseCode.toUpperCase() !== courseFilter.toUpperCase()) {
-        return false;
-      }
-
-      // Exam type filter check
-      if (examFilter !== "all") {
-        const pExam = paper.examType.toUpperCase();
-        const fExam = examFilter.toUpperCase();
-        if (fExam === "OTHER") {
-          const isStandard =
-            pExam.includes("CAT-1") ||
-            pExam.includes("CAT 1") ||
-            pExam.includes("CAT-2") ||
-            pExam.includes("CAT 2") ||
-            pExam.includes("FAT") ||
-            pExam.includes("QUIZ");
-          if (isStandard) return false;
-        } else if (!pExam.includes(fExam)) {
-          return false;
-        }
-      }
-
-      // Semester filter check
-      if (semFilter !== "all" && paper.semester.toLowerCase() !== semFilter.toLowerCase()) {
-        return false;
-      }
-
-      // Academic Year filter check
-      if (ayFilter !== "all" && !paper.academicYear.includes(ayFilter)) {
-        return false;
-      }
-
-      return true;
-    });
-  }, [papers, searchQuery, courseFilter, examFilter, semFilter, ayFilter]);
 
   // Current query string to pass to individual view pages for state preservation
   const currentQueryString = searchParams.toString() ? `?${searchParams.toString()}` : "";
@@ -225,6 +260,7 @@ export default function PapersListingContent() {
     examFilter !== "all" ||
     semFilter !== "all" ||
     ayFilter !== "all";
+  const remainingCount = Math.max(0, totalCount - papers.length);
 
   return (
     <div className="practice-page papers-page">
@@ -251,12 +287,12 @@ export default function PapersListingContent() {
             {/* Quick Summary Stats */}
             <div className="stats">
               <div className="stat">
-                <span className="stat__value grad">{loading ? "..." : papers.length}</span>
-                <span className="stat__label">{papers.length === 1 ? "PAPER" : "PAPERS"}</span>
+                <span className="stat__value grad">{filterOptionsLoading ? "..." : filterOptions.totalPapers}</span>
+                <span className="stat__label">{filterOptions.totalPapers === 1 ? "PAPER" : "PAPERS"}</span>
               </div>
               <span className="dot" aria-hidden="true"></span>
               <div className="stat">
-                <span className="stat__value grad">{loading ? "..." : filterOptions.courses.length}</span>
+                <span className="stat__value grad">{filterOptionsLoading ? "..." : filterOptions.courses.length}</span>
                 <span className="stat__label">{filterOptions.courses.length === 1 ? "COURSE" : "COURSES"}</span>
               </div>
             </div>
@@ -471,8 +507,11 @@ export default function PapersListingContent() {
                 "Loading papers..."
               ) : (
                 <>
-                  Showing <strong>{filteredPapers.length}</strong> {filteredPapers.length === 1 ? "paper" : "papers"}
-                  {hasActiveFilters && ` (filtered from ${papers.length} total)`}
+                  Showing <strong>{papers.length}</strong> of <strong>{totalCount}</strong>{" "}
+                  {totalCount === 1 ? "paper" : "papers"}
+                  {hasActiveFilters &&
+                    filterOptions.totalPapers > 0 &&
+                    ` (filtered from ${filterOptions.totalPapers} total)`}
                 </>
               )}
             </h2>
@@ -509,7 +548,7 @@ export default function PapersListingContent() {
                   Retry loading
                 </button>
               </div>
-            ) : filteredPapers.length === 0 ? (
+            ) : papers.length === 0 ? (
               <div className="papers-empty-state">
                 <div className="empty-icon">
                   <svg className="i" viewBox="0 0 24 24">
@@ -528,16 +567,45 @@ export default function PapersListingContent() {
                 )}
               </div>
             ) : (
-              <div className="papers-grid">
-                {filteredPapers.map((paper) => (
-                  <PaperCard
-                    key={paper.paperId}
-                    paper={paper}
-                    returnQueryString={currentQueryString}
-                    onUnavailableDownload={(p) => setUnavailableModalPaper(p)}
-                  />
-                ))}
-              </div>
+              <>
+                <div className="papers-grid">
+                  {papers.map((paper) => (
+                    <PaperCard
+                      key={paper.paperId}
+                      paper={paper}
+                      returnQueryString={currentQueryString}
+                      onUnavailableDownload={(p) => setUnavailableModalPaper(p)}
+                    />
+                  ))}
+                </div>
+
+                {remainingCount > 0 && (
+                  <div className="papers-load-more-wrap">
+                    {loadMoreError && (
+                      <p className="papers-load-more-error" role="alert">
+                        {loadMoreError}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      className="paper-btn paper-btn--primary papers-load-more-btn"
+                      onClick={handleLoadMore}
+                      disabled={loadingMore}
+                    >
+                      {loadingMore ? (
+                        "Loading more..."
+                      ) : (
+                        <>
+                          Show More ({remainingCount} Remaining)
+                          <svg className="i" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="m6 9 6 6 6-6" />
+                          </svg>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </section>
         </main>

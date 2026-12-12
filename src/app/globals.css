@@ -261,6 +261,9 @@ footer{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12p
 .mid .brand{font-size:16px;gap:9px}.mid .logo{width:26px;height:26px;font-size:16px;border-radius:8px}.mid .brand-logo-img{height:22px;max-width:115px}
 .fl{display:flex;gap:10px;font-size:12px;color:var(--text2)}.fl a:hover{color:var(--text)}.fl s{text-decoration:none;color:var(--border)}
 .conn div{display:flex;gap:8px}
+.conn .conn-socials{gap:10px;margin-right:76px}
+@media(max-width:1100px){.conn .conn-socials{margin-right:24px}}
+@media(max-width:820px){.conn .conn-socials{margin-right:0}}
 .copy{font-size:12px;line-height:1.5;opacity:.5;color:var(--text2);text-align:center}
 
 /* Reveal (annotation: fade + translate 20px, 100ms stagger) */
@@ -4622,6 +4625,59 @@ footer{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12p
 /* Syllabus Card button alignment */
 .paper-card.syllabus-card .paper-card__actions > .paper-btn--gdrive {
   width: 100%;
+}
+
+/* Load More Pagination */
+.papers-load-more-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: 40px auto 12px;
+  text-align: center;
+}
+
+.papers-load-more-btn {
+  min-width: 280px;
+  max-width: 100%;
+  height: 52px;
+  min-height: 52px;
+  padding: 0 32px;
+  border-radius: 14px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  box-shadow: 0 8px 24px rgba(59, 130, 246, 0.35);
+}
+
+.papers-load-more-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 30px rgba(59, 130, 246, 0.48);
+}
+
+.papers-load-more-btn:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.papers-load-more-btn .i {
+  width: 18px;
+  height: 18px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.papers-load-more-error {
+  margin: 0;
+  font-size: 13px;
+  color: #ef4444;
+  text-align: center;
 }
 
 /* Empty & Skeleton States */

@@ -98,6 +98,174 @@ export function getGoogleDriveDownloadUrl(fileIdOrUrl?: string | null): string |
   return null;
 }
 
+export interface FetchPapersParams {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  course?: string;
+  exam?: string;
+  semester?: string;
+  academicYear?: string;
+}
+
+export interface PaginatedPapersResult {
+  items: PaperItem[];
+  totalCount: number;
+}
+
+export interface PaperFilterOptions {
+  totalPapers: number;
+  courses: { code: string; name: string }[];
+  semesters: string[];
+  examTypes: string[];
+  academicYears: string[];
+}
+
+export function sanitizePostgrestSearch(input: string): string {
+  return input
+    .trim()
+    .replace(/[,()%*\\]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function mapDbRowToPaperItem(row: Record<string, any>): PaperItem {
+  const { sem, ay } = parseAcademicTerm(row.academic_term);
+  const driveSource = row.drive_file_id || row.file_url;
+  const effectiveDriveId = extractGoogleDriveFileId(driveSource);
+  const embedUrl = effectiveDriveId ? `https://drive.google.com/file/d/${effectiveDriveId}/preview` : null;
+  const driveViewUrl = getGoogleDriveViewUrl(driveSource);
+  const downloadUrl = getGoogleDriveDownloadUrl(driveSource);
+
+  return {
+    paperId: row.paper_id,
+    originalFilename: row.original_filename,
+    courseId: row.course_id,
+    courseName: row.course_name || row.course_code,
+    courseCode: row.course_code,
+    academicTerm: row.academic_term,
+    semester: sem,
+    academicYear: ay,
+    examType: row.exam_type || "Unknown",
+    slot: row.slot,
+    maxMarks: row.max_marks,
+    fileUrl: row.file_url,
+    driveFileId: row.drive_file_id,
+    effectiveDriveId,
+    driveViewUrl,
+    embedUrl,
+    downloadUrl,
+  };
+}
+
+/**
+ * Fetch lightweight metadata for paper filter dropdowns and hero stats
+ */
+export async function fetchPaperFilterOptions(): Promise<PaperFilterOptions> {
+  const { data, error } = await supabase
+    .from("papers")
+    .select("course_code, course_name, academic_term");
+
+  if (error) {
+    console.error("Error fetching paper filter options from Supabase:", error);
+    throw error;
+  }
+
+  const courseMap = new Map<string, string>();
+  const semesters = new Set<string>();
+  const examTypes = new Set<string>(["CAT-1", "CAT-2", "FAT"]);
+  const academicYears = new Set<string>();
+
+  (data ?? []).forEach((row) => {
+    if (row.course_code) {
+      courseMap.set(row.course_code, row.course_name || row.course_code);
+    }
+    const { sem, ay } = parseAcademicTerm(row.academic_term);
+    if (sem && sem !== "Unknown") {
+      semesters.add(sem);
+    }
+    if (ay && ay !== "Unknown") {
+      academicYears.add(ay);
+    }
+  });
+
+  return {
+    totalPapers: data?.length ?? 0,
+    courses: Array.from(courseMap.entries())
+      .map(([code, name]) => ({ code, name }))
+      .sort((a, b) => a.code.localeCompare(b.code)),
+    semesters: Array.from(semesters).sort(),
+    examTypes: Array.from(examTypes).sort(),
+    academicYears: Array.from(academicYears).sort().reverse(),
+  };
+}
+
+/**
+ * Fetch paginated papers from database using .range() with server-side filtering
+ */
+export async function fetchPapersPaginated(
+  params: FetchPapersParams = {}
+): Promise<PaginatedPapersResult> {
+  const page = Math.max(0, params.page ?? 0);
+  const pageSize = Math.max(1, params.pageSize ?? 10);
+  const from = page * pageSize;
+  const to = from + pageSize - 1;
+
+  let query = supabase.from("papers").select("*", { count: "exact" });
+
+  const searchTerm = params.search ? sanitizePostgrestSearch(params.search) : "";
+  if (searchTerm) {
+    const pattern = `%${searchTerm}%`;
+    query = query.or(
+      `course_code.ilike.${pattern},course_name.ilike.${pattern},paper_id.ilike.${pattern},slot.ilike.${pattern},academic_term.ilike.${pattern},original_filename.ilike.${pattern}`
+    );
+  }
+
+  if (params.course && params.course !== "all") {
+    query = query.ilike("course_code", params.course.trim());
+  }
+
+  if (params.exam && params.exam !== "all") {
+    const fExam = params.exam.trim().toUpperCase();
+    if (fExam === "OTHER") {
+      query = query
+        .not("exam_type", "ilike", "%CAT-1%")
+        .not("exam_type", "ilike", "%CAT 1%")
+        .not("exam_type", "ilike", "%CAT-2%")
+        .not("exam_type", "ilike", "%CAT 2%")
+        .not("exam_type", "ilike", "%FAT%")
+        .not("exam_type", "ilike", "%QUIZ%");
+    } else {
+      query = query.ilike("exam_type", `%${params.exam.trim()}%`);
+    }
+  }
+
+  if (params.semester && params.semester !== "all") {
+    query = query.ilike("academic_term", `${params.semester.trim()}%`);
+  }
+
+  if (params.academicYear && params.academicYear !== "all") {
+    query = query.ilike("academic_term", `%${params.academicYear.trim()}%`);
+  }
+
+  const { data, error, count } = await query
+    .order("course_code", { ascending: true })
+    .order("exam_type", { ascending: true })
+    .order("paper_id", { ascending: true })
+    .range(from, to);
+
+  if (error) {
+    console.error("Error fetching paginated papers from Supabase:", error);
+    throw error;
+  }
+
+  return {
+    items: (data ?? []).map(mapDbRowToPaperItem),
+    totalCount: count ?? 0,
+  };
+}
+
 /**
  * Fetch all papers from database
  */
@@ -106,7 +274,8 @@ export async function fetchPapers(): Promise<PaperItem[]> {
     .from("papers")
     .select("*")
     .order("course_code", { ascending: true })
-    .order("exam_type", { ascending: true });
+    .order("exam_type", { ascending: true })
+    .order("paper_id", { ascending: true });
 
   if (error) {
     console.error("Error fetching papers from Supabase:", error);
@@ -115,34 +284,7 @@ export async function fetchPapers(): Promise<PaperItem[]> {
 
   if (!data) return [];
 
-  return data.map((row) => {
-    const { sem, ay } = parseAcademicTerm(row.academic_term);
-    const driveSource = row.drive_file_id || row.file_url;
-    const effectiveDriveId = extractGoogleDriveFileId(driveSource);
-    const embedUrl = effectiveDriveId ? `https://drive.google.com/file/d/${effectiveDriveId}/preview` : null;
-    const driveViewUrl = getGoogleDriveViewUrl(driveSource);
-    const downloadUrl = getGoogleDriveDownloadUrl(driveSource);
-
-    return {
-      paperId: row.paper_id,
-      originalFilename: row.original_filename,
-      courseId: row.course_id,
-      courseName: row.course_name || row.course_code,
-      courseCode: row.course_code,
-      academicTerm: row.academic_term,
-      semester: sem,
-      academicYear: ay,
-      examType: row.exam_type || "Unknown",
-      slot: row.slot,
-      maxMarks: row.max_marks,
-      fileUrl: row.file_url,
-      driveFileId: row.drive_file_id,
-      effectiveDriveId,
-      driveViewUrl,
-      embedUrl,
-      downloadUrl,
-    };
-  });
+  return data.map(mapDbRowToPaperItem);
 }
 
 /**
@@ -165,30 +307,5 @@ export async function fetchPaperById(paperId: string): Promise<PaperItem | null>
 
   if (!data) return null;
 
-  const { sem, ay } = parseAcademicTerm(data.academic_term);
-  const driveSource = data.drive_file_id || data.file_url;
-  const effectiveDriveId = extractGoogleDriveFileId(driveSource);
-  const embedUrl = effectiveDriveId ? `https://drive.google.com/file/d/${effectiveDriveId}/preview` : null;
-  const driveViewUrl = getGoogleDriveViewUrl(driveSource);
-  const downloadUrl = getGoogleDriveDownloadUrl(driveSource);
-
-  return {
-    paperId: data.paper_id,
-    originalFilename: data.original_filename,
-    courseId: data.course_id,
-    courseName: data.course_name || data.course_code,
-    courseCode: data.course_code,
-    academicTerm: data.academic_term,
-    semester: sem,
-    academicYear: ay,
-    examType: data.exam_type || "Unknown",
-    slot: data.slot,
-    maxMarks: data.max_marks,
-    fileUrl: data.file_url,
-    driveFileId: data.drive_file_id,
-    effectiveDriveId,
-    driveViewUrl,
-    embedUrl,
-    downloadUrl,
-  };
+  return mapDbRowToPaperItem(data);
 }

@@ -72,15 +72,27 @@ export default function PracticePage() {
     setRetryCount((c) => c + 1);
   };
 
+  // Filter out courses with 0 questions and deduplicate by course code for the rotating carousel
+  const carouselCourses = useMemo(() => {
+    const seen = new Set<string>();
+    return courses.filter((c) => {
+      if (c.count <= 0) return false;
+      const key = c.code.toUpperCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [courses]);
+
   // Ensure marquee has enough repeated items to scroll smoothly without visual gaps
   const marqueeList = useMemo(() => {
-    if (courses.length === 0) return [];
-    let list = [...courses];
+    if (carouselCourses.length === 0) return [];
+    let list = [...carouselCourses];
     while (list.length < 8) {
-      list = list.concat(courses);
+      list = list.concat(carouselCourses);
     }
     return list;
-  }, [courses]);
+  }, [carouselCourses]);
 
   const half = Math.floor(marqueeList.length / 2);
   const rowOne = marqueeList;
@@ -225,7 +237,7 @@ export default function PracticePage() {
               )}
 
               {/* Default state: two-row marquee */}
-              {!loading && !error && !isSearching && courses.length > 0 && (
+              {!loading && !error && !isSearching && carouselCourses.length > 0 && (
                 <div className="marquee" id="marquee">
                   <div
                     className="row"
@@ -278,6 +290,15 @@ export default function PracticePage() {
                       </div>
                     </div>
                   </div>
+                </div>
+              )}
+
+              {!loading && !error && !isSearching && carouselCourses.length === 0 && (
+                <div className="empty" id="empty">
+                  <h3 className="empty__title">No courses with questions yet</h3>
+                  <p className="empty__text">
+                    Courses will appear here once practice questions are added.
+                  </p>
                 </div>
               )}
 
