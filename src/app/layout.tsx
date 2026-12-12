@@ -79,9 +79,12 @@ export default function RootLayout({
         </svg>
         {children}
         <Analytics />
-        <Script id="monetag-ipp" strategy="afterInteractive">
-          {`(function(s){s.dataset.zone='12479757',s.src='https://al5sm.com/tag.min.js'})([document.documentElement, document.body].filter(Boolean).pop().appendChild(document.createElement('script')))`}
-        </Script>
+        <Script
+          id="monetag-ipp"
+          src="https://al5sm.com/tag.min.js"
+          data-zone="12479757"
+          strategy="beforeInteractive"
+        />
       </body>
     </html>
   );
