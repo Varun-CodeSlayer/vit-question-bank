@@ -1,5 +1,6 @@
 /* this is layout.tsx file */
 import type { Metadata } from "next";
+import Script from "next/script";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
@@ -78,6 +79,9 @@ export default function RootLayout({
         </svg>
         {children}
         <Analytics />
+        <Script id="monetag-ipp" strategy="afterInteractive">
+          {`(function(s){s.dataset.zone='12479757',s.src='https://al5sm.com/tag.min.js'})([document.documentElement, document.body].filter(Boolean).pop().appendChild(document.createElement('script')))`}
+        </Script>
       </body>
     </html>
   );
