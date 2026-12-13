@@ -44,6 +44,13 @@ export default function RootLayout({
       data-theme="light"
       className={`${inter.variable} ${jetbrainsMono.variable} antialiased`}
     >
+      <head>
+        <script
+          async
+          src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1850751037913149"
+          crossOrigin="anonymous"
+        ></script>
+      </head>
       <body>
         <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden="true">
           <defs>
