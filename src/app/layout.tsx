@@ -1,6 +1,5 @@
 /* this is layout.tsx file */
 import type { Metadata } from "next";
-import Script from "next/script";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
@@ -79,12 +78,6 @@ export default function RootLayout({
         </svg>
         {children}
         <Analytics />
-        <Script
-          id="monetag-vignette"
-          src="https://n6wxm.com/vignette.min.js"
-          data-zone="12480374"
-          strategy="beforeInteractive"
-        />
       </body>
     </html>
   );
